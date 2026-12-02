@@ -91,7 +91,3 @@ After a successful check, Pro can work offline for up to 14 days. Sign out or a 
 ## Support
 
 After the public release, use the repository issue tracker at https://github.com/theluckystrike/json-payload-delta/issues. Include the Obsidian version, the error text, and a small sample that reproduces the problem. Remove private data from the sample first. State whether you used a saved profile and list the relevant pointer rules.
-
-## Offline editor tools
-
-Browse 489 offline zero-cloud Open VSX extensions for Cursor, Windsurf, VSCodium, Trae, and VS Code at [vscode.zovo.one/open-vsx](https://vscode.zovo.one/open-vsx/). Direct `.vsix` sideload builds live on [GitHub Releases](https://github.com/theluckystrike/awesome-offline-vscode-cursor-tools/releases/tag/vsix-mirror-2026-12).
