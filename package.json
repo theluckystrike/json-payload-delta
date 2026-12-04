@@ -1,6 +1,6 @@
 {
 	"name": "json-payload-delta",
-	"version": "1.1.8",
+	"version": "1.1.9",
 	"private": true,
 	"description": "Compare two local JSON files and save added, removed, and changed values in a note.",
 	"main": "main.js",

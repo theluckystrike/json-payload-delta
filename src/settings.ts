@@ -36,7 +36,7 @@ export class JsonPayloadDeltaSettingTab extends PluginSettingTab {
 	productSettingDefinitions(): SettingDefinitionItem[] {
 		return [
 			{ name: 'Comparison limits', desc: 'Each file: 2 MiB and 64 nesting levels. A preview shows up to 1,000 changes. Open Compare JSON files to choose sources and manage saved profiles.' },
-			{ name: 'Pro catalog value', visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'json-payload-delta', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'json-payload-delta', surface: 'settings', detail: PRO_UI.proSummary, proFeatures: ['Save up to 50 named file-pair profiles for repeatable JSON comparisons', 'Ignore up to 100 JSON Pointer paths per profile to skip volatile fields like timestamps', 'Reuse saved profiles and ignore rules across releases with applied rules listed in reports'] }); } }, ...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
 		];
 	}
 }
