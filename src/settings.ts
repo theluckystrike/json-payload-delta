@@ -7,15 +7,20 @@ import { helloSettingItems } from './hello/settings';
 export interface Profile { name: string; oldPath: string; newPath: string; ignore: string[] }
 export interface JsonPayloadDeltaSettings { profiles: Profile[] }
 export const DEFAULT_SETTINGS: JsonPayloadDeltaSettings = { profiles: [] };
+function cleanVaultPath(path: string): string {
+	return path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+}
 export function normalizeSettings(saved: unknown): JsonPayloadDeltaSettings {
 	const profiles: Profile[] = [];
 	if (saved && typeof saved === 'object' && 'profiles' in saved && Array.isArray(saved.profiles)) {
 		for (const value of saved.profiles as unknown[]) {
 			if (!value || typeof value !== 'object') continue;
 			const p = value as Partial<Profile>;
-			if (typeof p.name !== 'string' || !p.name.trim() || p.name.length > 80 || typeof p.oldPath !== 'string' || typeof p.newPath !== 'string' || !Array.isArray(p.ignore) || p.ignore.length > 100 || p.ignore.some((x) => typeof x !== 'string' || !validPointer(x))) continue;
-			if (profiles.some((x) => x.name === p.name)) continue;
-			profiles.push({ name: p.name, oldPath: p.oldPath, newPath: p.newPath, ignore: [...p.ignore] });
+			if (typeof p.name !== 'string') continue;
+			const name = p.name.trim();
+			if (!name || name.length > 80 || typeof p.oldPath !== 'string' || typeof p.newPath !== 'string' || !Array.isArray(p.ignore) || p.ignore.length > 100 || p.ignore.some((x) => typeof x !== 'string' || !validPointer(x))) continue;
+			if (profiles.some((x) => x.name === name)) continue;
+			profiles.push({ name, oldPath: cleanVaultPath(p.oldPath), newPath: cleanVaultPath(p.newPath), ignore: [...p.ignore] });
 			if (profiles.length === 50) break;
 		}
 	}

@@ -7,12 +7,14 @@ export const MAX_ROWS = 1000;
 
 /** Check limits before JSON.parse. This also checks numbers in repeated keys. */
 export function parseStrict(text: string): Json {
+	if (typeof text !== 'string') throw new Error('Invalid strict JSON. Check the source file.');
 	if (new TextEncoder().encode(text).length > MAX_BYTES) throw new Error('Source exceeds 2 MiB.');
+	const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 	let quoted = false;
 	let escaped = false;
 	let depth = 0;
-	for (let i = 0; i < text.length; i++) {
-		const ch = text[i]!;
+	for (let i = 0; i < source.length; i++) {
+		const ch = source[i]!;
 		if (quoted) {
 			if (escaped) escaped = false;
 			else if (ch === '\\') escaped = true;
@@ -22,22 +24,24 @@ export function parseStrict(text: string): Json {
 		if (ch === '"') { quoted = true; continue; }
 		if (ch === '{' || ch === '[') {
 			if (++depth > MAX_DEPTH) throw new Error('Source exceeds 64 nesting levels.');
-		} else if (ch === '}' || ch === ']') depth--;
+		} else if (ch === '}' || ch === ']') depth = Math.max(0, depth - 1);
 		else if (ch === '-' || /[0-9]/.test(ch)) {
-			const token = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(text.slice(i))?.[0];
+			const token = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(source.slice(i))?.[0];
 			if (!token) continue;
 			const value = Number(token);
 			if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) throw new Error('Number limit: use finite numbers and safe integers.');
 			i += token.length - 1;
 		}
 	}
-	try { return JSON.parse(text) as Json; }
+	try { return JSON.parse(source) as Json; }
 	catch { throw new Error('Invalid strict JSON. Check the source file.'); }
 }
 export function escapePointer(key: string): string { return key.replace(/~/g, '~0').replace(/\//g, '~1'); }
 export function validPointer(path: string): boolean { return (path === '' || path.startsWith('/')) && !/~(?![01])/.test(path); }
 export function parseIgnore(text: string): string[] {
-	const paths = text.split(/\r?\n/).filter((p) => p.trim().length > 0);
+	if (typeof text !== 'string' || !text) return [];
+	const cleaned = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+	const paths = cleaned.split(/\r\n|\r|\n/).filter((p) => p.trim().length > 0);
 	if (paths.length > 100 || paths.some((p) => !validPointer(p))) throw new Error('Use at most 100 JSON Pointer paths, one per line. Escape ~ as ~0 and / as ~1.');
 	return [...new Set(paths)];
 }
@@ -61,7 +65,7 @@ export function compareJson(old: Json, next: Json, ignore: string[] = []): Delta
 				walk(Object.prototype.hasOwnProperty.call(a, key) ? a[key] : undefined, Object.prototype.hasOwnProperty.call(b, key) ? b[key] : undefined, path + '/' + escapePointer(key));
 				if (result.incomplete) break;
 			}
-		} else if (a !== b) add({ kind: 'changed', path, old: a, new: b });
+		} else if (!(a === b || (Number.isNaN(a) && Number.isNaN(b)))) add({ kind: 'changed', path, old: a, new: b });
 	};
 	walk(old, next, '');
 	return result;
@@ -75,7 +79,7 @@ export function fence(text: string): string {
 	return marks + '\n' + text + '\n' + marks;
 }
 export function report(delta: Delta, oldPath: string, newPath: string, ignore: string[] = []): string {
-	const link = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+	const link = (path: string) => path.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
 	const lines = ['# JSON Payload Delta', '', '[Old source](<' + link(oldPath) + '>)', '[New source](<' + link(newPath) + '>)', '', delta.incomplete ? 'Incomplete report: only the first 1,000 changes are shown.' : delta.rows.length ? String(delta.rows.length) + ' changes.' : 'No changes.', '', 'Object key order is ignored. Array items are compared by index. The empty pointer is the root.', ''];
 	if (ignore.length) lines.push('Ignored pointer paths:', fence(ignore.join('\n')), '');
 	for (const row of delta.rows) {

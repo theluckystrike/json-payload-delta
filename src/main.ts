@@ -13,10 +13,13 @@ export default class JsonPayloadDeltaPlugin extends Plugin {
 	pro: SponsorsManager | null = null;
 	modal: CompareModal | null = null;
 	private profileSave: Promise<void> = Promise.resolve();
+	private unloaded = false;
 	async onload(): Promise<void> {
+		this.unloaded = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		await this.loadSettings();
+		if (this.unloaded) return;
 		const pro = createGitHubSponsors(this.app, this.manifest.id, SPONSORS, this);
 		pro.init(); this.pro = pro; bindPro(pro);
 		const tab = new JsonPayloadDeltaSettingTab(this.app, this);
@@ -25,17 +28,24 @@ export default class JsonPayloadDeltaPlugin extends Plugin {
 		this.register(() => this.modal?.close());
 		this.addCommand({ id: 'compare', name: 'Compare JSON files', callback: () => this.openCompare() });
 		this.app.workspace.onLayoutReady(() => {
-			if (this.pro !== pro) return;
+			if (this.unloaded || this.pro !== pro) return;
 			void pro.refresh();
 			this.registerInterval(window.setInterval(() => void pro.refresh(), 6 * 60 * 60 * 1000));
 		});
 	}
-	onunload(): void { this.pro = null; resetPro(); }
+	onunload(): void {
+		this.unloaded = true;
+		this.modal?.close();
+		this.modal = null;
+		this.pro = null;
+		resetPro();
+	}
 	openCompare(): void { this.modal?.close(); this.modal = new CompareModal(this); this.modal.open(); }
 	async loadSettings(): Promise<void> { this.settings = normalizeSettings(await this.loadData()); }
 	async saveSettings(): Promise<void> { await this.saveData(this.settings); }
 	private source(path: string): TFile {
-		const file = this.app.vault.getAbstractFileByPath(normalizePath(path));
+		if (typeof path !== 'string' || !path.trim()) throw new Error('Choose a JSON file from the vault.');
+		const file = this.app.vault.getAbstractFileByPath(normalizePath(path.replace(/\\/g, '/')));
 		if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'json') throw new Error('Choose a JSON file from the vault.');
 		if (file.stat.size > MAX_BYTES) throw new Error('Source exceeds 2 MiB.');
 		return file;
@@ -59,13 +69,15 @@ export default class JsonPayloadDeltaPlugin extends Plugin {
 	}
 	private async writeProfile(profile: Profile): Promise<void> {
 		if (!isPro()) throw new Error('Saved profiles need Pro.');
-		if (!profile.name.trim() || profile.name.length > 80) throw new Error('Use a profile name from 1 to 80 characters.');
+		const name = typeof profile.name === 'string' ? profile.name.trim() : '';
+		if (!name || name.length > 80) throw new Error('Use a profile name from 1 to 80 characters.');
 		if (profile.ignore.length > 100 || profile.ignore.some((p) => !validPointer(p))) throw new Error('Invalid JSON Pointer paths.');
-		this.source(profile.oldPath); this.source(profile.newPath);
-		const exists = this.settings.profiles.some((p) => p.name === profile.name);
+		const old = this.source(profile.oldPath);
+		const next = this.source(profile.newPath);
+		const exists = this.settings.profiles.some((p) => p.name === name);
 		if (!exists && this.settings.profiles.length >= 50) throw new Error('The limit is 50 saved profiles.');
-		const profiles = this.settings.profiles.filter((p) => p.name !== profile.name);
-		profiles.push({ ...profile, ignore: [...profile.ignore] });
+		const profiles = this.settings.profiles.filter((p) => p.name !== name);
+		profiles.push({ name, oldPath: old.path, newPath: next.path, ignore: [...profile.ignore] });
 		await this.saveData({ profiles }); this.settings = { profiles };
 	}
 	async createReport(comparison: Comparison): Promise<TFile> {

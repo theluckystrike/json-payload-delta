@@ -91,10 +91,15 @@ export class CompareModal extends Modal {
 	}
 	async saveReport(): Promise<void> {
 		if (this.busy || !this.comparison) return;
-		this.busy = true; this.render();
+		this.busy = true; const revision = ++this.revision; this.render();
 		try {
 			const file = await this.plugin.createReport(this.comparison);
+			if (revision !== this.revision) return;
+			this.busy = false;
 			this.close(); await this.app.workspace.openLinkText(file.path, '', false);
-		} catch (error) { this.busy = false; this.render(); this.error(error); }
+		} catch (error) {
+			this.busy = false;
+			if (revision === this.revision && this.contentEl.isConnected) { this.render(); this.error(error); }
+		}
 	}
 }

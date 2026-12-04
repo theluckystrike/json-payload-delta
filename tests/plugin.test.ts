@@ -3,7 +3,7 @@ import { App } from 'obsidian-test-mocks/obsidian';
 import JsonPayloadDeltaPlugin from '../src/main';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
 import { SPONSORS, bindPro, isPro, resetPro } from '../src/pro';
-import { fence, parseIgnore, report } from '../src/delta';
+import { compareJson, compareText, fence, parseIgnore, parseStrict, report } from '../src/delta';
 import manifest from '../manifest.json';
 afterEach(resetPro);
 function plugin(files = { 'old.json': '{}', 'new.json': '{"a":null}' }) {
@@ -45,5 +45,48 @@ describe('vault workflow and Pro guard', () => {
 		expect(fence('```\n<img>')).toBe('````\n```\n<img>\n````');
 		expect(report({ rows: [], incomplete: false }, 'a#x].json', 'b (2).json')).toContain('a%23x%5D.json');
 		expect(parseIgnore('/a~1b\n/a~1b')).toEqual(['/a~1b']); expect(() => parseIgnore('/bad~2')).toThrow('JSON Pointer');
+	});
+	it('handles UTF-8 BOM, CRLF/CR ignore lists, NaN values, and empty inputs defensively', () => {
+		expect(parseStrict('\uFEFF{"a":1}')).toEqual({ a: 1 });
+		expect(compareText('\uFEFF{"a":1}', '{"a":2}').rows).toEqual([{ kind: 'changed', path: '/a', old: 1, new: 2 }]);
+		expect(() => parseStrict(null as unknown as string)).toThrow('Invalid strict JSON');
+		expect(parseIgnore('\uFEFF/a\r\n/b\r/c\n\n')).toEqual(['/a', '/b', '/c']);
+		expect(parseIgnore(null as unknown as string)).toEqual([]);
+		expect(compareJson(Number.NaN as unknown as number, Number.NaN as unknown as number).rows).toEqual([]);
+	});
+	it('normalizes Windows backslash paths in reports, profiles, and settings', async () => {
+		const p = plugin({ 'dir/old.json': '{"a":1}', 'dir/new.json': '{"a":2}' });
+		pro(true);
+		vi.spyOn(p, 'saveData').mockResolvedValue(undefined);
+		await p.saveProfile({ name: '  WinPair  ', oldPath: 'dir\\old.json', newPath: 'dir\\new.json', ignore: [] });
+		expect(p.settings.profiles[0]).toEqual({ name: 'WinPair', oldPath: 'dir/old.json', newPath: 'dir/new.json', ignore: [] });
+		expect((await p.compare('dir\\old.json', 'dir\\new.json', 'WinPair')).delta.rows).toHaveLength(1);
+		expect(report({ rows: [], incomplete: false }, 'dir\\old.json', 'dir\\new.json')).toContain('[Old source](<dir/old.json>)');
+		expect(normalizeSettings({ profiles: [{ name: ' P ', oldPath: '.\\dir\\old.json', newPath: '/dir\\new.json', ignore: [] }] })).toEqual({
+			profiles: [{ name: 'P', oldPath: 'dir/old.json', newPath: 'dir/new.json', ignore: [] }],
+		});
+		await expect(p.compare('   ', 'dir/new.json')).rejects.toThrow('Choose a JSON');
+	});
+	it('guards lifecycle when onunload runs with an active modal or pending onload', async () => {
+		const p = plugin();
+		const close = vi.fn();
+		p.modal = { close } as never;
+		p.onunload();
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(p.modal).toBeNull();
+		expect(p.pro).toBeNull();
+
+		const p2 = plugin();
+		let resolveLoad!: (value: unknown) => void;
+		vi.spyOn(p2, 'loadData').mockReturnValue(new Promise((resolve) => { resolveLoad = resolve; }));
+		const addCommand = vi.spyOn(p2, 'addCommand');
+		const addSettingTab = vi.spyOn(p2, 'addSettingTab');
+		const loading = p2.onload();
+		p2.onunload();
+		resolveLoad(null);
+		await loading;
+		expect(addCommand).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'compare' }));
+		expect(addSettingTab).not.toHaveBeenCalled();
+		expect(p2.pro).toBeNull();
 	});
 });
